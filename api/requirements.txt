@@ -1,0 +1,4 @@
+titiler.core==0.18.6
+rio-cogeo>=5.3,<6
+uvicorn[standard]>=0.30,<1
+watchfiles>=0.22,<2

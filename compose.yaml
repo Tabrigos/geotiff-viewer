@@ -1,0 +1,33 @@
+services:
+  api:
+    build: ./api
+    environment:
+      DATA_DIR: /data
+      CACHE_DIR: /cache
+      # su bind mount Windows/WSL gli eventi inotify non arrivano: polling di default
+      WATCH_FORCE_POLLING: "1"
+    volumes:
+      - ./data:/data:ro
+      - cog-cache:/cache
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    ports:
+      # 8080 è occupata da orbitview su questa macchina
+      - "8081:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # one-shot: genera dati di prova in ./data
+  #   podman compose run --rm sample-data
+  sample-data:
+    build: ./api
+    profiles: ["tools"]
+    volumes:
+      - ./data:/data
+    command: ["python", "scripts/make_sample_data.py", "/data"]
+
+volumes:
+  cog-cache:
