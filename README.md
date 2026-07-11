@@ -2,7 +2,16 @@
 
 Visualizzatore web di GeoTIFF su mappa, containerizzato (docker/podman).
 Metti i file in `./data` e li vedi in mappa; le sottocartelle diventano serie
-temporali navigabili con una timeline (es. radar meteo).
+temporali navigabili con una timeline (es. radar meteo, prodotti space weather).
+
+Documentazione:
+
+- **[Guida: build, avvio e dati di prova](docs/guida-avvio.md)** — comandi per
+  costruire e lanciare il progetto, generare i dati sintetici (incluse le serie
+  space weather), usare dati propri, troubleshooting
+- **[Architettura](docs/architettura.md)** — come funziona: ciclo di vita dei
+  dati, meccanismi di velocità e fluidità, cache livello per livello, limiti e
+  insidie note
 
 ## Avvio rapido
 
@@ -12,8 +21,15 @@ podman compose up -d --build
 # apri http://localhost:8081
 ```
 
-Il generatore di dati di prova è parametrico (regione e risoluzione); la
-generazione lavora a strisce, quindi la RAM non dipende dalla risoluzione:
+I dati di prova includono un DEM, una serie radar meteo e due serie **space
+weather** globali a 24 frame orari (irradianza solare TOA in W/m² con il
+terminatore giorno/notte che ruota, e TEC ionosferico in TECU con anomalia
+equatoriale e una tempesta che cresce e decade). Vengono generati solo se
+mancanti.
+
+Con `--region` il generatore produce anche un dataset regionale parametrico
+(regione e risoluzione; la generazione lavora a strisce, quindi la RAM non
+dipende dalla risoluzione):
 
 ```sh
 podman compose run --rm sample-data python scripts/make_sample_data.py /data --region europa --res-km 1
