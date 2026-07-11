@@ -1,6 +1,14 @@
-import { RenderParams } from "../types";
+import { ContourParams, RenderParams } from "../types";
 
 const COLORMAPS = ["viridis", "turbo", "plasma", "inferno", "magma", "terrain", "gray"];
+
+/** arrotonda a un passo "bello" (1-2-5 per decade) */
+function niceStep(x: number): number {
+  if (!Number.isFinite(x) || x <= 0) return 10;
+  const pow = Math.pow(10, Math.floor(Math.log10(x)));
+  const m = x / pow;
+  return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * pow;
+}
 
 interface Props {
   name: string;
@@ -26,6 +34,17 @@ export default function Controls({
   };
 
   const bandOptions = Array.from({ length: count }, (_, i) => i + 1);
+
+  const defaultContours = (): ContourParams => {
+    const b = stats?.[`b${params.band}`] ?? stats?.b1;
+    const span = b
+      ? (b.percentile_98 ?? b.max) - (b.percentile_2 ?? b.min)
+      : NaN;
+    return { interval: niceStep(span / 8), smooth: 1, dark: false };
+  };
+
+  const setContours = (patch: Partial<ContourParams>) =>
+    set({ contours: { ...params.contours!, ...patch } });
 
   return (
     <div className="controls">
@@ -100,6 +119,56 @@ export default function Controls({
             />
             hillshade
           </label>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={!!params.contours}
+              onChange={(e) =>
+                set({ contours: e.target.checked ? defaultContours() : null })
+              }
+            />
+            isolinee
+          </label>
+          {params.contours && (
+            <>
+              <div className="row rescale">
+                <label>
+                  intervallo
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    value={params.contours.interval}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (v > 0) setContours({ interval: v });
+                    }}
+                  />
+                </label>
+                <label title="sigma del prefiltro gaussiano: alzalo se le linee sono rumorose">
+                  smooth
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={0}
+                    max={16}
+                    value={params.contours.smooth}
+                    onChange={(e) =>
+                      setContours({ smooth: Math.max(0, Number(e.target.value)) })
+                    }
+                  />
+                </label>
+              </div>
+              <label className="row">
+                <input
+                  type="checkbox"
+                  checked={params.contours.dark}
+                  onChange={(e) => setContours({ dark: e.target.checked })}
+                />
+                linee scure
+              </label>
+            </>
+          )}
         </>
       )}
 

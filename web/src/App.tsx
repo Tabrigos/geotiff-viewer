@@ -16,6 +16,14 @@ function paramsFromUrl(q: URLSearchParams): Partial<RenderParams> {
   const rs = q.get("rescale")?.split(",").map(Number);
   if (rs?.length === 2) p.rescale = rs as [number, number];
   if (q.get("hs") === "1") p.hillshade = true;
+  const ct = Number(q.get("ct"));
+  if (ct > 0) {
+    p.contours = {
+      interval: ct,
+      smooth: Math.max(0, Number(q.get("cts")) || 0),
+      dark: q.get("ctd") === "1",
+    };
+  }
   return p;
 }
 
@@ -32,6 +40,7 @@ export default function App() {
   const [opacity, setOpacity] = useState(0.8);
   const mapRef = useRef<MlMap | null>(null);
   const seq = useRef(0);
+  const selSeq = useRef(0);
   const restored = useRef(false);
 
   const loadCatalog = useCallback(async (): Promise<CatalogItem[]> => {
@@ -54,30 +63,31 @@ export default function App() {
     if (item.bounds && mapRef.current) {
       mapRef.current.fitBounds(item.bounds, { padding: 60, duration: 700 });
     }
+    const my = ++selSeq.current;
+    // reset subito: le statistiche arrivano dopo e non devono scavalcare
+    // le modifiche che l'utente fa nel frattempo
+    setParams({ ...DEFAULT_PARAMS, ...override });
     const readyIds =
       item.type === "raster"
         ? item.ready ? [item.id] : []
         : (item.frames ?? []).filter((f) => f.ready).map((f) => f.id);
-    if (readyIds.length === 0) {
-      setParams({ ...DEFAULT_PARAMS, ...override });
-      return;
-    }
+    if (readyIds.length === 0) return;
     try {
       // statistiche dal frame centrale: stretch fisso per tutta la serie
       const [inf, st] = await Promise.all([
         fetchInfo(readyIds[0]),
         fetchStats(readyIds[Math.floor(readyIds.length / 2)]),
       ]);
+      if (selSeq.current !== my) return; // nel frattempo è cambiato elemento
       setInfo(inf);
       setStats(st);
       const b = st?.b1;
       const rescale: [number, number] | null = b
         ? [b.percentile_2 ?? b.min, b.percentile_98 ?? b.max]
         : null;
-      setParams({ ...DEFAULT_PARAMS, rescale, ...override });
+      setParams((cur) => (cur.rescale ? cur : { ...cur, rescale }));
     } catch (e) {
       console.warn("info/statistiche non disponibili", e);
-      setParams({ ...DEFAULT_PARAMS, ...override });
     }
   }
 
@@ -128,6 +138,11 @@ export default function App() {
       setLayers(null);
       return;
     }
+    if (!params.rescale && !params.hillshade) {
+      // colormap su float senza rescale = tile 500: aspetta le statistiche
+      setLayers(null);
+      return;
+    }
     const my = ++seq.current;
     (async () => {
       try {
@@ -162,6 +177,11 @@ export default function App() {
       if (params.colormap) q.set("cmap", params.colormap);
       if (params.rescale) q.set("rescale", params.rescale.join(","));
       if (params.hillshade) q.set("hs", "1");
+      if (params.contours) {
+        q.set("ct", String(params.contours.interval));
+        q.set("cts", String(params.contours.smooth));
+        if (params.contours.dark) q.set("ctd", "1");
+      }
       q.set("op", String(opacity));
       history.replaceState(null, "", `?${q}${location.hash}`);
     }
@@ -177,6 +197,7 @@ export default function App() {
           layers={layers}
           currentIndex={idx}
           opacity={opacity}
+          contoursDark={params.contours?.dark ?? false}
           hoverBands={params.rgb ?? [params.band]}
           onMapReady={(m) => (mapRef.current = m)}
         />

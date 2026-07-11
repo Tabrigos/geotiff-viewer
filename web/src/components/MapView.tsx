@@ -6,6 +6,9 @@ import { PixelReader } from "../pixelReader";
 
 const BASE_STYLE = {
   version: 8 as const,
+  // glyph vendorizzati nella build (servono per le etichette delle isolinee);
+  // per i numeri basta il range 0-255 di Noto Sans Regular
+  glyphs: location.origin + "/fonts/{fontstack}/{range}.pbf",
   sources: {
     osm: {
       type: "raster" as const,
@@ -21,6 +24,7 @@ interface Props {
   layers: FrameLayer[] | null;
   currentIndex: number;
   opacity: number;
+  contoursDark: boolean;
   hoverBands: number[];
   onMapReady: (map: MlMap) => void;
 }
@@ -37,7 +41,9 @@ const metersPerPixel = (lat: number, zoom: number) =>
 const fmt = (v: number) =>
   Number.isInteger(v) ? String(v) : v.toPrecision(5);
 
-export default function MapView({ layers, currentIndex, opacity, hoverBands, onMapReady }: Props) {
+export default function MapView({
+  layers, currentIndex, opacity, contoursDark, hoverBands, onMapReady,
+}: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -167,7 +173,10 @@ export default function MapView({ layers, currentIndex, opacity, hoverBands, onM
     for (const k of [...readers.current.keys()]) {
       if (!keep.has(k)) readers.current.delete(k);
     }
+    const lineColor = contoursDark ? "#37474f" : "#ffffff";
+    const haloColor = contoursDark ? "rgba(255,255,255,0.85)" : "rgba(0,0,0,0.55)";
     layers.forEach((f, i) => {
+      const on = i === currentIndex;
       const sid = "cog-" + f.frameId;
       // niente minzoom: sotto quel livello MapLibre non chiederebbe tile e il
       // raster sparirebbe; oltre maxzoom invece fa overzoom client-side
@@ -183,22 +192,69 @@ export default function MapView({ layers, currentIndex, opacity, hoverBands, onM
         type: "raster",
         source: sid,
         paint: {
-          "raster-opacity": i === currentIndex ? opacityRef.current : 0,
+          "raster-opacity": on ? opacityRef.current : 0,
           "raster-fade-duration": 0,
           "raster-opacity-transition": { duration: 0 },
         } as any,
       });
+      if (!f.contours) return;
+      const cid = sid + "-ct";
+      map.addSource(cid, { type: "geojson", data: f.contours as any });
+      map.addLayer({
+        id: cid,
+        type: "line",
+        source: cid,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": lineColor,
+          "line-width": ["case", ["get", "major"], 1.8, 0.9],
+          "line-opacity": on ? opacityRef.current : 0,
+          "line-opacity-transition": { duration: 0 },
+        } as any,
+      });
+      map.addLayer({
+        id: cid + "l",
+        type: "symbol",
+        source: cid,
+        filter: ["get", "major"] as any,
+        layout: {
+          "symbol-placement": "line",
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+          // visibility (non solo opacità): i simboli entrano nella collision
+          // detection globale anche a opacità 0 e i frame nascosti
+          // sopprimerebbero le etichette del frame visibile
+          visibility: on ? "visible" : "none",
+        } as any,
+        paint: {
+          "text-color": lineColor,
+          "text-halo-color": haloColor,
+          "text-halo-width": 1.2,
+          "text-opacity": on ? opacityRef.current : 0,
+          "text-opacity-transition": { duration: 0 },
+        } as any,
+      });
     });
-  }, [layers, ready]);
+  }, [layers, ready, contoursDark]);
 
-  // cambio frame o trasparenza: solo opacità, nessun caricamento
+  // cambio frame o trasparenza: solo opacità (e visibility delle etichette),
+  // nessun caricamento
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !layers) return;
     layers.forEach((f, i) => {
-      const lid = "cog-" + f.frameId;
-      if (map.getLayer(lid)) {
-        map.setPaintProperty(lid, "raster-opacity", i === currentIndex ? opacity : 0);
+      const on = i === currentIndex;
+      const sid = "cog-" + f.frameId;
+      if (map.getLayer(sid)) {
+        map.setPaintProperty(sid, "raster-opacity", on ? opacity : 0);
+      }
+      if (map.getLayer(sid + "-ct")) {
+        map.setPaintProperty(sid + "-ct", "line-opacity", on ? opacity : 0);
+      }
+      if (map.getLayer(sid + "-ctl")) {
+        map.setPaintProperty(sid + "-ctl", "text-opacity", on ? opacity : 0);
+        map.setLayoutProperty(sid + "-ctl", "visibility", on ? "visible" : "none");
       }
     });
   }, [currentIndex, layers, ready, opacity]);

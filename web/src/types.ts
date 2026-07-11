@@ -18,12 +18,19 @@ export interface CatalogItem {
   frames?: FrameInfo[];
 }
 
+export interface ContourParams {
+  interval: number; // distanza tra i livelli, in unità del dato
+  smooth: number; // sigma del prefiltro gaussiano in pixel (dati rumorosi)
+  dark: boolean; // linee scure invece che bianche
+}
+
 export interface RenderParams {
   band: number;
   rgb: [number, number, number] | null;
   colormap: string;
   rescale: [number, number] | null;
   hillshade: boolean;
+  contours: ContourParams | null;
 }
 
 export const DEFAULT_PARAMS: RenderParams = {
@@ -32,4 +39,5 @@ export const DEFAULT_PARAMS: RenderParams = {
   colormap: "viridis",
   rescale: null,
   hillshade: false,
+  contours: null,
 };

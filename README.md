@@ -66,6 +66,9 @@ Su host Linux con SELinux aggiungi `:z` ai bind mount in `compose.yaml`.
 - **click**: popup con i valori di tutte le bande (endpoint TiTiler `/point`)
 - **serie**: timeline con play/pausa/velocità; tutti i frame sono prefetchati
   come layer MapLibre a opacità zero, quindi lo scorrimento è istantaneo
+- **isolinee**: overlay vettoriale con etichette sulle linee (intervallo,
+  smoothing per dati rumorosi e colore regolabili); nelle serie seguono il
+  frame corrente
 - stato della vista nell'URL (elemento, banda, colormap, stretch + posizione
   mappa nell'hash): i permalink si possono condividere
 
@@ -77,6 +80,7 @@ Su host Linux con SELinux aggiungi `:z` ai bind mount in `compose.yaml`.
 | `GET /api/cog/WebMercatorQuad/tilejson.json?id=…` | tilejson (accetta `bidx`, `rescale`, `colormap_name`, `algorithm=hillshade`) |
 | `GET /api/cog/point/{lon},{lat}?id=…` | valori di tutte le bande in un punto |
 | `GET /api/cog/info?id=…` · `/api/cog/statistics?id=…` | metadati e statistiche |
+| `GET /api/contours?id=…&interval=…` | isolinee vettoriali GeoJSON (opzionali `smooth`, `bidx`) |
 | `GET /api/items/{id}/cog` | il COG grezzo (range request, per geotiff.js) |
 
 ## Sviluppo con hot reload

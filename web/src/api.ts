@@ -7,10 +7,18 @@ export interface TileJson {
   maxzoom?: number;
 }
 
+/** GeoJSON dell'endpoint /api/contours: una MultiLineString per livello,
+ * proprietà level (numero), label (testo) e major (linea maestra). */
+export interface ContourCollection {
+  type: "FeatureCollection";
+  features: unknown[];
+}
+
 export interface FrameLayer {
   frameId: string;
   timestamp: string | null;
   tilejson: TileJson;
+  contours?: ContourCollection; // isolinee vettoriali del frame
 }
 
 async function getJson(url: string): Promise<any> {
@@ -52,17 +60,36 @@ function renderQuery(id: string, p: RenderParams): URLSearchParams {
   return q;
 }
 
+function contourUrl(id: string, p: RenderParams): string {
+  const c = p.contours!;
+  const q = new URLSearchParams();
+  q.set("id", id);
+  q.set("bidx", String(p.band));
+  q.set("interval", String(c.interval));
+  if (c.smooth > 0) q.set("smooth", String(c.smooth));
+  return `/api/contours?${q}`;
+}
+
+// il BE genera URL con l'host che vede lui: riportali all'origin del browser
+const normalizeTiles = (tj: TileJson): TileJson => ({
+  ...tj,
+  tiles: tj.tiles.map((t) => location.origin + t.replace(/^https?:\/\/[^/]+/, "")),
+});
+
 export async function fetchTileJson(
   id: string,
   p: RenderParams,
   timestamp: string | null = null,
 ): Promise<FrameLayer> {
-  const tj = (await getJson(
-    `/api/cog/WebMercatorQuad/tilejson.json?${renderQuery(id, p)}`,
-  )) as TileJson;
-  // il BE genera URL con l'host che vede lui: riportali all'origin del browser
-  tj.tiles = tj.tiles.map(
-    (t) => location.origin + t.replace(/^https?:\/\/[^/]+/, ""),
-  );
-  return { frameId: id, timestamp, tilejson: tj };
+  const withContours = !!p.contours && !p.rgb;
+  const [tj, contours] = await Promise.all([
+    getJson(`/api/cog/WebMercatorQuad/tilejson.json?${renderQuery(id, p)}`),
+    withContours ? getJson(contourUrl(id, p)) : Promise.resolve(null),
+  ]);
+  return {
+    frameId: id,
+    timestamp,
+    tilejson: normalizeTiles(tj),
+    ...(contours ? { contours } : {}),
+  };
 }

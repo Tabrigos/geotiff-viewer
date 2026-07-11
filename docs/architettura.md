@@ -61,6 +61,7 @@ stato è ricostruibile dal filesystem.
   sconosciuto è 404, un frame non pronto è 409.
 - **Endpoint** (tutti sotto `/api`): `catalog`, `health`,
   `items/{id}/cog` (COG grezzo con supporto Range),
+  `contours` (isolinee vettoriali GeoJSON: `interval`, `smooth`, `bidx`),
   e la famiglia TiTiler sotto `/cog`: `WebMercatorQuad/tilejson.json`,
   `tiles/WebMercatorQuad/{z}/{x}/{y}`, `point/{lon},{lat}`, `info`,
   `statistics`. Parametri di resa: `bidx`, `rescale`, `colormap_name`,
@@ -93,6 +94,16 @@ stato è ricostruibile dal filesystem.
   mousemove sono serializzati "ultimo vince": mai backlog di richieste.
 - **Click**: popup con i valori di **tutte le bande** via `/api/cog/point`
   (più le coordinate nel CRS nativo calcolate client-side).
+- **Isolinee**: overlay **vettoriale**. Il BE le calcola dal COG con contourpy
+  (`/api/contours`: lettura decimata a max 2048 px, smoothing gaussiano
+  opzionale per i dati rumorosi, riproiezione in WGS84) e restituisce GeoJSON
+  con una MultiLineString per livello; il FE le monta come layer MapLibre
+  `line` + `symbol` (etichette lungo la linea, glyph **vendorizzati** nella
+  build — nessun font server esterno). Linee GPU anti-aliasate, ogni 5 livelli
+  una linea maestra più spessa ed etichettata. Nelle serie l'overlay segue il
+  trucco dell'opacità come i raster; solo le etichette usano `visibility`,
+  perché i simboli entrano nella collision detection globale anche a opacità
+  zero e i frame nascosti sopprimerebbero quelle del frame visibile.
 - **Stato nell'URL**: elemento, banda/RGB, colormap, rescale, hillshade,
   opacità in query string; posizione mappa nell'hash (gestita da MapLibre).
   I permalink si possono condividere.
@@ -133,6 +144,7 @@ I meccanismi che li producono:
 | blocchi raster GDAL | RAM del processo api | blocchi decompressi dei COG letti di recente | LRU, tetto `GDAL_CACHEMAX=128` MB |
 | VSI cache GDAL | RAM del processo api | pagine di I/O su file | LRU, tetto `VSI_CACHE_SIZE=64` MB (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` evita anche gli scan di directory all'apertura) |
 | catalogo | RAM del processo api | elenco raster/serie, stato ingest, bounds, band count | ricostruito da scan a ogni avvio e a ogni evento del watcher; nessuna persistenza |
+| isolinee | RAM del processo api (LRU, 256 voci) | il GeoJSON **già serializzato** per (file, banda, intervallo, smooth) — la risposta in cache non paga la ri-serializzazione (~15–20 ms; a freddo 1–2 s a frame) | il mtime del file fa parte della chiave; si svuota al riavvio |
 | tile MapLibre | RAM del browser | tile PNG di **tutti** i frame montati (è il prefetch delle serie) | gestita da MapLibre per source; si svuota cambiando elemento o parametri di resa |
 | PixelReader geotiff.js | RAM del browser (una `Map` per frame) | header/IFD del COG parsati una volta; i pixel si leggono a range request di pochi KB | eliminato quando il frame esce dalla selezione |
 | HTTP | — | le **tile non hanno `Cache-Control`/`ETag`** (il browser applica euristiche; una cache HTTP esplicita è un miglioramento possibile); il **COG grezzo** ha `ETag`, `Last-Modified` e `Accept-Ranges` (206 Partial Content); gzip nginx solo su json/js/css (le PNG sono già compresse) | — |
