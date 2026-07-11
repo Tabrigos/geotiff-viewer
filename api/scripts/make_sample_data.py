@@ -3,8 +3,12 @@
 Sempre (solo se mancanti):
 - dem.tif      DEM 512x512 @30 m (UTM 32N, area Milano)
 - radar/       serie radar 12 frame 256x256 (Nord Italia)
+- irradianza/  serie space weather: irradianza solare TOA globale (W/m²),
+               24 frame orari — il terminatore giorno/notte fa il giro completo
+- tec/         serie space weather: TEC ionosferico globale (TECU), 24 frame
+               orari — anomalia equatoriale + tempesta che cresce e decade
 
-Per la regione scelta (--region, default italia):
+Con --region (opzionale, non rigenera i dataset base):
 - dem_<regione>.tif    DEM a scala regione (EPSG:4326, --res-km, default 1 km)
 - radar_<regione>/     serie radar 12 frame a scala regione
 
@@ -121,6 +125,78 @@ def make_region(root: Path, region: str, res_km: float) -> None:
     print(f"scritti 12 frame in radar_{region}/ ({w}x{h} @{res_km}km)")
 
 
+SOLAR_CONST = 1361.0  # W/m²
+SW_RES_DEG = 0.25     # risoluzione dei dataset space weather (gradi/pixel)
+
+
+def write_global_field(path: Path, res_deg: float, func) -> tuple[int, int]:
+    """Raster globale EPSG:4326 = func(lat_deg, lon_deg), scritto a strisce."""
+    width = round(360 / res_deg)
+    height = round(180 / res_deg)
+    transform = from_origin(-180.0, 90.0, res_deg, res_deg)
+    lon = (-180.0 + (np.arange(width, dtype=np.float32) + 0.5) * res_deg)[None, :]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with rasterio.open(
+        path, "w", driver="GTiff", height=height, width=width, count=1,
+        dtype="float32", crs="EPSG:4326", transform=transform,
+    ) as dst:
+        for r0 in range(0, height, STRIP):
+            r1 = min(r0 + STRIP, height)
+            lat = (90.0 - (np.arange(r0, r1, dtype=np.float32) + 0.5)
+                   * res_deg)[:, None]
+            dst.write(func(lat, lon).astype(np.float32), 1,
+                      window=Window(0, r0, width, r1 - r0))
+    return width, height
+
+
+def _cos_sza(lat, lon, decl, utc_hours, peak_lt=12.0):
+    """Coseno dell'angolo zenitale solare; peak_lt sposta l'ora locale di picco."""
+    hour_angle = np.radians(15.0 * (utc_hours - peak_lt) + lon)
+    lat_r = np.radians(lat)
+    return (np.sin(lat_r) * np.sin(decl)
+            + np.cos(lat_r) * np.cos(decl) * np.cos(hour_angle))
+
+
+def make_space_weather(root: Path) -> None:
+    """Serie globali a 24 frame orari (0.25°/px), solo se mancanti."""
+    day0 = T0.replace(hour=0, minute=0)
+    decl = np.radians(23.44) * np.sin(
+        2 * np.pi * (284 + day0.timetuple().tm_yday) / 365)
+
+    if not (root / "irradianza").is_dir():
+        for h in range(24):
+            def irr(lat, lon, h=h):
+                return SOLAR_CONST * np.clip(_cos_sza(lat, lon, decl, h),
+                                             0.0, None)
+            name = (day0 + timedelta(hours=h)).strftime(
+                "irradianza_%Y%m%d%H%M.tif")
+            w, hh = write_global_field(root / "irradianza" / name,
+                                       SW_RES_DEG, irr)
+        print(f"scritti 24 frame in irradianza/ ({w}x{hh} @{SW_RES_DEG}°)")
+
+    if not (root / "tec").is_dir():
+        for i in range(24):
+            def tec(lat, lon, i=i):
+                # fotoionizzazione: segue il sole con picco alle 14 locali
+                day = np.clip(_cos_sza(lat, lon, decl, i, peak_lt=14.0),
+                              0.0, None)
+                # anomalia di ionizzazione equatoriale: due creste a ±13° di
+                # latitudine magnetica (dipolo inclinato) con avvallamento
+                # sull'equatore magnetico
+                mlat = lat + 11.5 * np.cos(np.radians(lon - 108.0))
+                eia = (0.5 + 0.9 * np.exp(-(((np.abs(mlat) - 13.0) / 6.5) ** 2))
+                       - 0.25 * np.exp(-((mlat / 5.0) ** 2)))
+                # tempesta ionosferica sul Nord America: cresce e decade
+                # intorno al frame 15 (15:00 UTC)
+                storm = (28.0 * np.exp(-(((i - 15.0) / 3.5) ** 2))
+                         * np.exp(-(((lat - 52.0) / 7.0) ** 2)
+                                  - (((lon + 75.0) / 18.0) ** 2)))
+                return 3.0 + 6.0 * day + 55.0 * day ** 1.4 * eia + storm
+            name = (day0 + timedelta(hours=i)).strftime("tec_%Y%m%d%H%M.tif")
+            w, hh = write_global_field(root / "tec" / name, SW_RES_DEG, tec)
+        print(f"scritti 24 frame in tec/ ({w}x{hh} @{SW_RES_DEG}°)")
+
+
 def make_small_demo(root: Path) -> None:
     """dem.tif e radar/ piccoli, solo se mancanti (non tocca dati esistenti)."""
     if not (root / "dem.tif").exists():
@@ -168,10 +244,14 @@ def make_small_demo(root: Path) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("root", nargs="?", default="/data", type=Path)
-    ap.add_argument("--region", choices=sorted(REGIONS), default="italia")
+    ap.add_argument("--region", choices=sorted(REGIONS),
+                    help="genera anche dem_<regione> e radar_<regione> "
+                         "(sovrascrive quelli esistenti)")
     ap.add_argument("--res-km", type=float, default=1.0,
                     help="risoluzione del dataset regionale (km/pixel)")
     args = ap.parse_args()
     make_small_demo(args.root)
-    make_region(args.root, args.region, args.res_km)
+    make_space_weather(args.root)
+    if args.region:
+        make_region(args.root, args.region, args.res_km)
     print(f"dati di esempio pronti in {args.root}")
