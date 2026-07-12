@@ -21,7 +21,34 @@ code { background: #22262d; padding: 1px 4px; border-radius: 3px; }
   padding: 14px;
   gap: 10px;
 }
-.sidebar h1 { font-size: 16px; margin: 0 0 6px; }
+.sidebar-head { display: flex; align-items: center; gap: 8px; }
+.sidebar-head h1 { flex: 1; font-size: 16px; margin: 0; }
+.sidebar-close,
+.sidebar-open {
+  background: #22262d;
+  color: #e6e8eb;
+  border: 1px solid #333944;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font: inherit;
+  cursor: pointer;
+}
+.sidebar-close:hover,
+.sidebar-open:hover { background: #2b313a; }
+.sidebar-open {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 7;
+  font-size: 16px;
+  padding: 4px 10px;
+}
+/* con la sidebar chiusa i controlli scendono sotto il bottone ☰ */
+.with-toggle .controls { top: 54px; }
+/* su schermi piccoli la lista occupa tutto: si chiude scegliendo un layer */
+@media (max-width: 480px) {
+  .sidebar { width: 100%; }
+}
 .sidebar ul { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; }
 .sidebar li {
   display: flex;

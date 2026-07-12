@@ -4,12 +4,18 @@ interface Props {
   items: CatalogItem[];
   selectedId: string | null;
   onSelect: (item: CatalogItem) => void;
+  onClose: () => void;
 }
 
-export default function Sidebar({ items, selectedId, onSelect }: Props) {
+export default function Sidebar({ items, selectedId, onSelect, onClose }: Props) {
   return (
     <aside className="sidebar">
-      <h1>GeoTIFF Viewer</h1>
+      <div className="sidebar-head">
+        <h1>GeoTIFF Viewer</h1>
+        <button className="sidebar-close" title="Chiudi l'elenco" onClick={onClose}>
+          «
+        </button>
+      </div>
       {items.length === 0 && (
         <p className="muted">
           Nessun GeoTIFF in <code>./data</code>. Genera i dati di esempio:{" "}

@@ -27,8 +27,13 @@ function paramsFromUrl(q: URLSearchParams): Partial<RenderParams> {
   return p;
 }
 
+const SMALL_SCREEN = "(max-width: 700px)";
+
 export default function App() {
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => !window.matchMedia(SMALL_SCREEN).matches,
+  );
   const [sel, setSel] = useState<CatalogItem | null>(null);
   const [params, setParams] = useState<RenderParams>(DEFAULT_PARAMS);
   const [info, setInfo] = useState<any>(null);
@@ -56,6 +61,7 @@ export default function App() {
 
   async function selectItem(item: CatalogItem, override?: Partial<RenderParams>) {
     setSel(item);
+    if (window.matchMedia(SMALL_SCREEN).matches) setSidebarOpen(false);
     setFrameIdx(0);
     setPlaying(false);
     setInfo(null);
@@ -191,8 +197,24 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar items={catalog} selectedId={sel?.id ?? null} onSelect={selectItem} />
-      <div className="main">
+      {sidebarOpen && (
+        <Sidebar
+          items={catalog}
+          selectedId={sel?.id ?? null}
+          onSelect={selectItem}
+          onClose={() => setSidebarOpen(false)}
+        />
+      )}
+      <div className={sidebarOpen ? "main" : "main with-toggle"}>
+        {!sidebarOpen && (
+          <button
+            className="sidebar-open"
+            title="Apri l'elenco dei layer"
+            onClick={() => setSidebarOpen(true)}
+          >
+            ☰
+          </button>
+        )}
         <MapView
           layers={layers}
           currentIndex={idx}
